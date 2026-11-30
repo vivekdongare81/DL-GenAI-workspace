@@ -3,7 +3,7 @@
 My notes and code for deep learning, transformers, LLMs, RAG and agents.
 Classical ML is in [Machine-learning-workspace](https://github.com/vivekdongare81/Machine-learning-workspace).
 
-Each notebook starts with a contents list and ends with the trade-offs and interview questions for its topic.
+Each notebook starts with a contents list and ends with a trade-offs table. Interview questions (must-know, tricky and scenario) are in each folder's `INTERVIEW-QUESTIONS.md`; folders 01–06 still have theirs at the end of each notebook, to be moved.
 
 ## Roadmap
 
