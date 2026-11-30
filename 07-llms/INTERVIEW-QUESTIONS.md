@@ -11,6 +11,7 @@ The answers are short enough to say out loud. The notebook linked under each top
 
 - [1. How LLMs are trained](#1-how-llms-are-trained)
 - [2. LLM inference](#2-llm-inference)
+- [3. Open models in practice](#3-open-models-in-practice)
 
 ## 1. How LLMs are trained
 
@@ -193,3 +194,72 @@ quantize the KV cache, and choose GQA models. Add GPUs or replicas when the traf
 **S4. Users report that the support bot invents order numbers and refund policies.**
 Never let the model produce facts it can't see: fetch orders through a tool, put the policy text in the context (RAG), ask it to cite or say it doesn't know,
 validate IDs and amounts against the database before showing them, and add these failing cases to an evaluation set that runs on every change.
+
+## 3. Open models in practice
+
+Notebook: [3-open-models-in-practice.ipynb](3-open-models-in-practice.ipynb)
+
+### Must-know
+
+**Q1. How do you choose an open model for a project, in 30 seconds?**
+Start from the task (chat, code, embeddings, vision) and an instruct model. Shortlist families that fit the licence (commercial use?), languages and context length,
+then pick the smallest size that fits the hardware and test it on your own examples, not just leaderboards. Move up a size only if the evaluation says so.
+
+**Q2. How do you estimate whether a model fits on a machine?**
+Weights = parameters × bits ÷ 8: a 7B model is 14 GB in 16-bit, 7 GB in 8-bit, about 4 GB in 4-bit. Add the KV cache (grows with context and users) and leave headroom,
+roughly a third of the memory.
+
+**Q3. Ollama vs llama.cpp vs vLLM?**
+Ollama: the easiest way to run quantized (GGUF) models on a laptop. llama.cpp: the engine underneath, for CPUs, Macs and edge devices with full control.
+vLLM: high-throughput GPU serving for many users, with continuous batching and paged attention. All expose an OpenAI-compatible API.
+
+**Q4. What is an OpenAI-compatible API, and why does it matter?**
+A de-facto standard HTTP format: `POST /v1/chat/completions` with a model name and a list of role/content messages, returning choices, a finish reason and token usage.
+Because Ollama, vLLM, llama.cpp, LM Studio and many cloud providers speak it, one client can switch between them by changing the base URL.
+
+**Q5. Why stream responses?**
+Users see text after the first token instead of waiting for the full answer, so the app feels much faster (0.06 s vs about 1 s in the notebook) even though the total time is the same.
+It also lets users stop a bad answer early.
+
+**Q6. Why batch requests, and why left padding?**
+Each decode step reads all the weights once; batching shares that read across many prompts, giving several times the throughput (3.1x for 8 prompts in the notebook).
+Decoder models continue from the last position, so prompts must be padded on the left; right padding makes short prompts continue from padding tokens.
+
+**Q7. What is safetensors, and why is it preferred?**
+A file format that stores only raw tensors and their metadata, with no executable code, so loading it is safe (unlike pickle-based `.bin` files) and fast, using memory mapping.
+It's the standard on the Hugging Face Hub.
+
+### Tricky
+
+**T1. You load a bf16 model with the default settings and it uses twice the memory you expected. Why?**
+Many loaders default to float32, which upcasts the stored bf16 weights to 4 bytes each. Pass `dtype=torch.bfloat16` (or `"auto"`) to keep the stored precision.
+
+**T2. Your batched generation gives good answers for the longest prompt but garbage for the short ones. What's wrong?**
+Right padding. The short prompts end in padding tokens, and the decoder continues from there. Set `tokenizer.padding_side = "left"` for generation (right padding is fine for training and classification).
+
+**T3. A model scores well on a public leaderboard but poorly on your task. How can that be?**
+Leaderboards measure general benchmarks that may not match your domain, language or format, and some models are tuned to (or contaminated with) benchmark data.
+Always build a small evaluation set from your own examples.
+
+**T4. Is "open source" the same as "open weights"?**
+No. Open weights means you can download and run the trained model, often under a custom licence with usage limits. Fully open source would also include the training data and code,
+which few large models release. Always read the licence.
+
+**T5. Does a 4-bit GGUF model on a laptop behave exactly like the original model on a server?**
+Close, but not identical: quantization slightly changes the outputs, small models suffer more, and the chat template and default sampling settings in local tools may differ.
+Re-run your evaluation on the exact deployment format.
+
+### Scenario
+
+**S1. Your team wants to prototype locally, then serve 500 internal users. What stack do you suggest?**
+Prototype with Ollama on laptops against its OpenAI-compatible API. For production, serve the same model with vLLM on GPU servers behind the same API format, so the application code doesn't change.
+Add authentication, rate limits, monitoring and an evaluation suite before rollout.
+
+**S2. Legal says customer data must not leave your servers, but the team likes a hosted API model. What are the options?**
+Self-host an open-weight model (vLLM on your GPUs), use a provider's deployment inside your cloud account or region with a no-retention agreement, or keep sensitive fields out of prompts (masking).
+Compare quality on your evaluation set before committing.
+
+**S3. The demo on your laptop is fast, but the GPU server is slow when 50 people use it.**
+Check whether the server batches requests (a plain transformers loop doesn't; vLLM does, with continuous batching), whether the KV cache is running out of memory,
+and whether prompts got longer. Measure time to first token and tokens per second separately, and add replicas only after fixing batching.
+
