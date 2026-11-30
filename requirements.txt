@@ -19,6 +19,7 @@ mlflow
 
 # tokenizers and transformers
 sentence-transformers
+faiss-cpu
 tiktoken
 tokenizers
 transformers
