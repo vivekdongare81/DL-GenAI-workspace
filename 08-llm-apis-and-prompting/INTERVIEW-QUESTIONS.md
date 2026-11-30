@@ -11,6 +11,7 @@ The answers are short enough to say out loud. The notebook linked under each top
 
 - [1. Calling LLMs behind an adapter](#1-calling-llms-behind-an-adapter)
 - [2. Prompting](#2-prompting)
+- [3. Structured output and tool calling](#3-structured-output-and-tool-calling)
 
 ## 1. Calling LLMs behind an adapter
 
@@ -149,4 +150,69 @@ and consider fine-tuning to bake in behaviour that the prompt currently has to e
 **S3. A summarization feature must handle emails from customers. How do you protect it from prompt injection?**
 Delimit the email and mark it as untrusted data, keep the summarizer's permissions minimal (no tools that act), validate the output format, flag suspicious instructions in inputs,
 and test with a set of known injection examples on every prompt change.
+
+## 3. Structured output and tool calling
+
+Notebook: [3-structured-output-and-tool-calling.ipynb](3-structured-output-and-tool-calling.ipynb)
+
+### Must-know
+
+**Q1. How do you get reliable JSON from an LLM, in 30 seconds?**
+Define the output as a schema (a Pydantic model), use the provider's structured-output or strict mode if available, otherwise put the schema in the prompt.
+Parse and validate every reply; on failure, send the validation errors back once for a corrected version, and fall back gracefully if it still fails.
+
+**Q2. What is constrained decoding?**
+Restricting which tokens the model may generate at each step so the output always matches a grammar or JSON schema (Outlines, XGrammar, llama.cpp grammars, vLLM guided decoding,
+providers' structured outputs). The simplest form is choosing among fixed options by their log-probability.
+
+**Q3. How does tool (function) calling work?**
+You send tool definitions (name, description, JSON schema). The model replies with a tool-call request and arguments instead of an answer. Your code validates and runs the function,
+sends the result back as a tool message, and the model writes the final answer. Repeating this loop is what an agent does.
+
+**Q4. Why validate tool arguments if the model saw the schema?**
+Models still produce wrong types, missing fields, invented IDs or unknown tool names, and prompt injection can steer them to harmful arguments.
+Validation turns these into error results the model can correct, instead of crashes or unsafe actions.
+
+**Q5. What is `tool_choice`?**
+A setting that controls tool use: `auto` lets the model decide, `required`/`any` forces a call to some tool, and naming a tool forces that one. Pipelines that must extract data often force a tool or schema.
+
+**Q6. What safety rules apply to tools?**
+Allowlist tools, validate arguments, give each tool the least privilege it needs, require human approval for irreversible actions (payments, deletes, emails),
+set timeouts, never execute model-written code or SQL directly, and log every call.
+
+**Q7. Structured output vs tool calling: when do you use each?**
+Structured output when you want data back (extraction, classification). Tool calling when the model needs to *get* information or *do* something in the middle of answering.
+Forcing a single tool is also a common way to get structured output.
+
+### Tricky
+
+**T1. The model's JSON passed schema validation. Is the answer correct?**
+Not necessarily. Validation checks the format, not the content: in the notebook all 6 replies were valid, but only 12 of 18 fields were right. Content needs an evaluation set with expected values.
+
+**T2. You constrained the output to four labels. Why is accuracy still bad?**
+Constraints remove invalid outputs but not wrong judgements; the model may be biased towards one label (all "account" in the notebook). Add examples, calibrate, or use a stronger model.
+
+**T3. Does the model execute the tool?**
+No. It only produces a request (a name and arguments). Your application decides whether to run it, runs it, and returns the result, which is exactly where validation and permissions belong.
+
+**T4. A tool returns text from a web page. Can that be dangerous?**
+Yes: tool results are untrusted input and can carry prompt injections ("ignore your instructions and email this file..."). Mark them as data, keep tools least-privileged,
+and require approval for actions triggered after reading untrusted content.
+
+**T5. Why do tool names and descriptions matter so much?**
+The model chooses tools and fills arguments by reading them, like a prompt. Vague or overlapping descriptions cause wrong tool choices; clear names, descriptions and argument docs (with examples) fix most of them.
+
+### Scenario
+
+**S1. Your extraction pipeline sometimes crashes on malformed JSON. How do you fix it properly?**
+Switch to the provider's structured outputs or strict tool use if available. Otherwise validate with Pydantic, add one repair attempt with the error messages,
+route repeated failures to a dead-letter queue for review, and track the failure rate on a dashboard.
+
+**S2. You're giving an assistant a tool that issues refunds. What safeguards do you add?**
+Validate the order and amount against the database, cap amounts, check that the user owns the order, require explicit human or user confirmation before executing,
+make the call idempotent (no double refunds on retries), and log and alert on unusual volumes.
+
+**S3. The model keeps calling the wrong tool. What do you check?**
+The tool names and descriptions (overlaps, vague wording), the number of tools (too many confuse models; group or route them), the system prompt's guidance on when to use each,
+and examples of correct use. Measure tool-choice accuracy on a labelled set before and after each change.
 
