@@ -18,6 +18,7 @@ pytest
 mlflow
 
 # tokenizers and transformers
+sentence-transformers
 tiktoken
 tokenizers
 transformers
